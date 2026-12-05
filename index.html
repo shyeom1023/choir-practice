@@ -269,8 +269,9 @@ function drawStaff(tr,bar,start,end,preview=false) {
     const x=xAt(event.beat), rest=event.kind==='rest';
     const g=svg('g',{class:'note-link'});
     const length=Math.min(end,event.beat+event.duration)-Math.max(start,event.beat);
+    const writtenLength=event.tuplet?length*event.tuplet.actual/event.tuplet.normal:length;
     if(rest) {
-      const glyph=length>=4?'𝄻':length>=2?'𝄼':length>=1?'𝄽':length>=.5?'𝄾':'𝄿';
+      const glyph=writtenLength>=4?'𝄻':writtenLength>=2?'𝄼':writtenLength>=1?'𝄽':writtenLength>=.5?'𝄾':'𝄿';
       g.append(svg('text',{x,y:yAt(4)+7,fill:'currentColor','font-size':24,'text-anchor':'middle'},glyph));
       if([.75,1.5,3].some(d=>Math.abs(d-length)<.0001)) {
         g.append(svg('circle',{cx:x+10,cy:yAt(4),r:1.7,class:'note'}));
@@ -290,7 +291,7 @@ function drawStaff(tr,bar,start,end,preview=false) {
       if(length<4) {
         const up=position<4, sx=x+(up?6:-6),sy=y+(up?-26:26);
         g.append(svg('line',{x1:sx,x2:sx,y1:y,y2:sy,class:'note'}));
-        for(let flag=0;flag<(length<.5?2:length<1?1:0);flag++){
+        for(let flag=0;flag<(writtenLength<.5-1e-6?2:writtenLength<1-1e-6?1:0);flag++){
           const yy=sy+(up?flag*6:-flag*6);
           g.append(svg('path',{d:'M '+sx+' '+yy+' q 9 '+(up?4:-4)+' 11 '+(up?11:-11),class:'note',style:'fill:none'}));
         }
@@ -306,6 +307,9 @@ function drawStaff(tr,bar,start,end,preview=false) {
       else if(continuation) tie(x-20,x-4);
       if(event.beat+event.duration>end||event.tieStart&&event.beat+event.duration>=end-.00001) tie(x+5,480);
       if(event.fermata) g.append(svg('text',{x,y:y-13,fill:'currentColor','font-size':19,'text-anchor':'middle'},'𝄐'));
+    }
+    if(event.tuplet&&!rendered.at(-1)?.event.tuplet) {
+      g.append(svg('text',{x,y:25,fill:'currentColor','font-size':13,'text-anchor':'middle'},String(event.tuplet.actual)));
     }
     if(event.lyric) g.append(svg('text',{x,y:lyricY,class:'lyric'},event.lyric));
     if(!preview) g.onclick=()=>{
@@ -520,7 +524,7 @@ async function loadSelected() {
   const version=++requestVersion;
   status('악보를 불러오는 중입니다.');
   try {
-    const raw=await readText('./scores/'+entry.file+'?v=source-review-1');
+    const raw=await readText('./scores/'+entry.file+'?v=source-review-2');
     if(version===requestVersion) load(raw);
   } catch(error) {
     if(version===requestVersion) status('악보를 불러오지 못했습니다. '+error.message);
