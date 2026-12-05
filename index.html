@@ -427,7 +427,7 @@ $('file').onchange=async()=>{
 };
 $('load').onclick=()=>{requestVersion++;load($('raw').value);};
 async function readText(url) {
-  const response=await fetch(url);
+  const response=await fetch(url,{cache:"no-cache"});
   if(!response.ok) throw Error('HTTP '+response.status);
   return response.text();
 }
@@ -437,7 +437,7 @@ async function loadSelected() {
   const version=++requestVersion;
   status('악보를 불러오는 중입니다.');
   try {
-    const raw=await readText('./scores/'+entry.file);
+    const raw=await readText('./scores/'+entry.file+'?v=notation-1');
     if(version===requestVersion) load(raw);
   } catch(error) {
     if(version===requestVersion) status('악보를 불러오지 못했습니다. '+error.message);
