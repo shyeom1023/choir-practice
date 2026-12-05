@@ -304,7 +304,7 @@ async function loadCatalogue() {
   const version=requestVersion;
   try {
     const entries=JSON.parse(await readText('./scores/catalog.json'));
-    if(!Array.isArray(entries)||!entries.length||entries.some(entry=>!entry||typeof entry.title!=='string'||!/^[a-zA-Z0-9_-]+\\.json$/.test(entry.file))) throw Error('악보 목록 형식을 확인하세요.');
+    if(!Array.isArray(entries)||!entries.length||entries.some(entry=>!entry||typeof entry.title!=='string'||!/^[a-zA-Z0-9_-]+[.]json$/.test(entry.file))) throw Error('악보 목록 형식을 확인하세요.');
     catalogue=entries;
     $('scoreSelect').replaceChildren(...entries.map((entry,index)=>new Option(entry.title,String(index))));
     $('scoreSelect').disabled=false;
