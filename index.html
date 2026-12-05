@@ -6,6 +6,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#23332d;font:16px/1.5 system-ui,sans-serif}main{max-width:920px;margin:auto;padding:clamp(12px,4vw,32px)}h1{font-size:clamp(26px,5vw,42px);line-height:1.15;margin:12px 0}h2{font-size:20px;margin:0 0 12px}section,details{background:#fff;border:1px solid #dadfd8;border-radius:16px;padding:clamp(12px,3vw,22px);margin:14px 0}.row{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}.row label{display:inline-flex;align-items:center;gap:6px}.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px}.settings label{display:block}button,input,select,textarea{font:inherit;color:inherit}button,input[type=number],select,textarea{background:#f9faf6;border:1px solid #abbab0;border-radius:8px;padding:8px}button{cursor:pointer;min-height:42px}button.primary{background:#255445;color:white;border-color:#255445}button:disabled{opacity:.5;cursor:default}input[type=range]{width:100%;accent-color:#255445}input[type=number]{width:82px}input[type=checkbox]{accent-color:#255445;width:18px;height:18px}textarea{width:100%;height:110px}summary{cursor:pointer}small,#status{color:#475c52}output{font-variant-numeric:tabular-nums}.part{display:grid;grid-template-columns:minmax(105px,1.4fr) minmax(55px,1fr) 4ch minmax(0,.8fr);gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #e5eae3}.part label{display:flex;align-items:center;gap:5px}.part output:last-child{overflow-wrap:anywhere}.warning{background:#fff5db;border-radius:8px;padding:8px 12px}.position{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.position output:first-child{font-weight:700;font-size:20px}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #4b8b76;outline-offset:2px}
 .view-switch{margin:12px 0}.view-switch button[aria-pressed=true]{background:#255445;color:#fff;border-color:#255445}#notationPanel[hidden]{display:none}#staff{display:block;width:100%;height:auto;margin-top:10px;background:#fafcf8;border:1px solid #dadfd8;border-radius:10px;color:#25352d}#staff .staff-line{stroke:#6b7a71;stroke-width:1}#staff .note{fill:currentColor;stroke:currentColor}#staff .open{fill:#fafcf8}#staff .active{color:#126c49}#staff .active .note{stroke-width:2.5}#staff .lyric{fill:currentColor;font-size:16px;text-anchor:middle}#staff .active .lyric{font-weight:800}#staff .cursor{stroke:#17946b;stroke-width:2;opacity:.63;pointer-events:none}#staff .note-link{cursor:pointer}#notationMeta,#lyricStatus{font-size:14px;color:#475c52;margin:5px 0}.current-lyric{font-weight:700;color:#126c49}
+#nextStaff{display:block;width:100%;height:auto;background:#fafcf8;border:1px solid #dadfd8;border-radius:10px;color:#475c52}#nextStaff[hidden]{display:none}#nextStaff .staff-line{stroke:#6b7a71;stroke-width:1}#nextStaff .note{fill:currentColor;stroke:currentColor}#nextStaff .open{fill:#fafcf8}#nextStaff .lyric{fill:currentColor;font-size:16px;text-anchor:middle}#nextMeta{margin:12px 0 4px;font-size:14px;font-weight:600;color:#475c52}
 </style>
 <main>
 <header><small>합창 연습실</small><h1 id="title">사랑하기 때문에</h1><p id="credits"></p><label>악보 <select id="scoreSelect" disabled><option>불러오는 중</option></select></label></header>
@@ -26,6 +27,7 @@
 <p id="notationMeta"></p>
 <svg id="staff" viewBox="0 0 500 220" role="img" aria-label="선택한 성부의 현재 마디 악보"></svg>
 <p id="lyricStatus"></p><output id="currentLyric" class="current-lyric"></output>
+<p id="nextMeta"></p><svg id="nextStaff" role="img" aria-label="다음 마디 미리보기" hidden></svg>
 </section>
 <section aria-labelledby="part-title">
 <h2 id="part-title">성부 및 현재 음</h2>
@@ -55,7 +57,7 @@ const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(Math.max(n,a),b);
 const formatPitch=m=>['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'][m%12]+(Math.floor(m/12)-1);
 let catalogue=[], requestVersion=0;
-let staffKey='', staffNotes=[], staffCursor=null;
+let nextStaffKey='', staffKey='', staffNotes=[], staffCursor=null;
 const svgNS='http://www.w3.org/2000/svg';
 let score, tracks=[], groups=[], segments=[], audio, master, session, timer;
 let first=0,last=0,cursor=0,epoch=0,stamp=0,origin=0,next=0;
@@ -116,7 +118,7 @@ function load(raw) {
     groups=[...map.values()].sort((a,b)=>a.beat-b.beat);
     $('solo').replaceChildren(new Option('성부 선택',''),...tracks.map(tr=>new Option(tr.p.name,String(tr.i))));
     $('notationPart').replaceChildren(new Option('선택한 성부 따라가기',''),...tracks.map(tr=>new Option(tr.p.name,String(tr.i))));
-    staffKey='';
+    staffKey=nextStaffKey='';
     const opts=[{name:'전체',from:s.firstMeasure,to:s.lastMeasure},...s.sections];
     $('section').replaceChildren(new Option('직접 선택',''),...opts.map(x=>new Option(x.name+' · '+x.from+'–'+x.to,x.from+','+x.to)));
     for(const id of ['from','to']) {$(id).min=s.firstMeasure;$(id).max=s.lastMeasure;}
@@ -236,7 +238,7 @@ function notationEvents(tr,start,end) {
     return {...n,lyric:typeof n.lyric==='string'?n.lyric:typeof timed?.text==='string'?timed.text:''};
   });
 }
-function drawStaff(tr,bar,start,end) {
+function drawStaff(tr,bar,start,end,preview=false) {
   const bass=/^Bass\b/i.test(tr.p.name),tenor=/^Tenor\b/i.test(tr.p.name);
   const events=notationEvents(tr,start,end);
   const scale=(end-start), left=77,right=463;
@@ -245,7 +247,7 @@ function drawStaff(tr,bar,start,end) {
   const top=Math.max(8,...positions),bottom=Math.min(0,...positions);
   const yAt=p=>36+7*(top-p);
   const lyricY=yAt(bottom)+31;
-  const root=$('staff');
+  const root=$(preview?'nextStaff':'staff');
   root.setAttribute('viewBox','0 0 500 '+(lyricY+22));
   const nodes=[];
   const key=score.keySignature?.fifths;
@@ -255,7 +257,7 @@ function drawStaff(tr,bar,start,end) {
   if(tenor) nodes.push(svg('text',{x:38,y:yAt(0)+20,fill:'currentColor','font-size':10},'8'));
   nodes.push(svg('text',{x:24,y:18,fill:'currentColor','font-size':15},bar+'마디'));
   nodes.push(svg('line',{x1:480,x2:480,y1:yAt(8),y2:yAt(0),class:'staff-line'}));
-  staffNotes=[];
+  const rendered=[];
   const held=new Map();
   for(const event of events) {
     const x=xAt(event.beat), rest=event.kind==='rest';
@@ -287,13 +289,15 @@ function drawStaff(tr,bar,start,end) {
       if(event.beat+event.duration>end||event.tieStart||continuation) g.append(svg('path',{d:'M '+(continuation?x-14:x+3)+' '+(y+7)+' q 11 8 22 0',class:'note',style:'fill:none'}));
     }
     if(event.lyric) g.append(svg('text',{x,y:lyricY,class:'lyric'},event.lyric));
-    g.onclick=()=>{
+    if(!preview) g.onclick=()=>{
       $('seek').value=String(clamp((Math.max(start,event.beat)-first)/(last-first),0,1));
       $('seek').oninput();
     };
-    staffNotes.push({g,event});
+    rendered.push({g,event});
     nodes.push(g);
   }
+  if(preview) {root.replaceChildren(...nodes);return;}
+  staffNotes=rendered;
   staffCursor=svg('line',{x1:left,x2:left,y1:yAt(top)-8,y2:yAt(bottom)+14,class:'cursor'});
   nodes.push(staffCursor);
   root.replaceChildren(...nodes);
@@ -311,7 +315,9 @@ function displayStaff(beat,bar) {
     $('staff').replaceChildren();
     $('lyricStatus').textContent='';
     $('currentLyric').value='';
-    staffKey='';
+    $('nextMeta').textContent='';
+    $('nextStaff').setAttribute('hidden','');
+    staffKey=nextStaffKey='';
     return;
   }
   const start=(bar-score.firstMeasure)*score.beatsPerMeasure,end=start+score.beatsPerMeasure;
@@ -327,6 +333,21 @@ function displayStaff(beat,bar) {
     if(active&&event.lyric) lyrics.add(event.lyric);
   }
   $('currentLyric').value=[...lyrics].join(' ');
+  const atEnd=end>=last;
+  const repeating=atEnd&&$('loop').checked;
+  const upcoming=repeating?score.firstMeasure+Math.round(first/score.beatsPerMeasure):atEnd?null:bar+1;
+  const previewKey=tr.i+':'+upcoming+':'+repeating;
+  if(nextStaffKey===previewKey) return;
+  nextStaffKey=previewKey;
+  $('nextMeta').textContent=repeating?'반복 시작 · '+upcoming+'마디':
+    upcoming===null?'마지막 마디 · 이 구간에서 재생이 끝나요':'다음 마디 · '+upcoming+'마디';
+  if(upcoming===null) {
+    $('nextStaff').setAttribute('hidden','');
+    return;
+  }
+  const nextStart=(upcoming-score.firstMeasure)*score.beatsPerMeasure;
+  drawStaff(tr,upcoming,nextStart,nextStart+score.beatsPerMeasure,true);
+  $('nextStaff').removeAttribute('hidden');
 }
 function setView(notation) {
   $('standardView').setAttribute('aria-pressed',String(!notation));
@@ -337,6 +358,7 @@ function setView(notation) {
 $('standardView').onclick=()=>setView(false);
 $('notationView').onclick=()=>setView(true);
 $('notationPart').onchange=display;
+$('loop').onchange=display;
 function pump() {
   const now=audio.currentTime;
   if(now>=stamp+seconds(last)-seconds(origin)) {
