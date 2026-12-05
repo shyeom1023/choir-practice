@@ -230,10 +230,11 @@ function staffPitch(event,bass,tenor) {
   return {position,alter,step,octave,accidental};
 }
 function notationEvents(tr,start,end) {
-  const hasEvents=Array.isArray(tr.p.events);
+  const inMeasure=n=>n&&Number.isFinite(n.beat)&&Number.isFinite(n.duration)&&n.duration>0&&
+    (n.kind==='rest'||Number.isInteger(n.midi))&&n.beat<end&&n.beat+n.duration>start;
+  const written=Array.isArray(tr.p.events)?tr.p.events.filter(inMeasure):[];
   const lyrics=Array.isArray(tr.p.lyrics)?tr.p.lyrics:[];
-  return (hasEvents?tr.p.events:tr.notes).filter(n=>n&&Number.isFinite(n.beat)&&Number.isFinite(n.duration)&&n.duration>0&&
-    (n.kind==='rest'||Number.isInteger(n.midi))&&n.beat<end&&n.beat+n.duration>start).map(n=>{
+  return (written.length?written:tr.notes.filter(inMeasure)).map(n=>{
     const timed=lyrics.find(l=>l&&Math.abs(l.beat-n.beat)<.00001);
     return {...n,lyric:typeof n.lyric==='string'?n.lyric:typeof timed?.text==='string'?timed.text:''};
   });
@@ -499,7 +500,7 @@ async function loadSelected() {
   const version=++requestVersion;
   status('악보를 불러오는 중입니다.');
   try {
-    const raw=await readText('./scores/'+entry.file+'?v=notation-1');
+    const raw=await readText('./scores/'+entry.file+'?v=measure-27');
     if(version===requestVersion) load(raw);
   } catch(error) {
     if(version===requestVersion) status('악보를 불러오지 못했습니다. '+error.message);
