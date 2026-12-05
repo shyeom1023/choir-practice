@@ -379,6 +379,44 @@ function pump() {
   }
   display();
 }
+function configureAudioSession() {
+  try {
+    if(navigator.audioSession) navigator.audioSession.type='playback';
+  } catch {
+    // Browsers that restrict AudioSession can still use Web Audio.
+  }
+}
+function openAudio() {
+  configureAudioSession();
+  if(!audio||audio.state==='closed') {
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass) throw Error('이 브라우저는 Web Audio를 지원하지 않습니다.');
+    const context=new AudioContextClass();
+    audio=context;
+    master=null;
+    context.addEventListener('statechange',()=>{
+      if(audio!==context||!running||context.state==='running') return;
+      cursor=current();
+      halt();
+      $('state').value='재생 중단';
+      status('오디오가 중단되었습니다. 재생을 눌러 이어서 들으세요.');
+      display();
+    });
+  }
+  return audio;
+}
+async function resumeAudio(context) {
+  if(context.state==='running') return;
+  let timeout;
+  try {
+    await Promise.race([context.resume(),new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error('오디오 시작이 지연되었습니다. 재생을 다시 눌러 주세요.')),2500);
+    })]);
+    if(context.state!=='running') throw Error('오디오를 시작할 수 없습니다. 재생을 다시 눌러 주세요.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 async function play() {
   if(!score||running) return;
   if (!tracks.some(tr=>tr.check.checked)) {status('재생할 성부를 선택하세요.');return;}
@@ -388,8 +426,7 @@ async function play() {
   }
   const token=++epoch;
   try {
-    audio??=new (window.AudioContext||window.webkitAudioContext)();
-    await audio.resume();
+    await resumeAudio(openAudio());
     if(token!==epoch) return;
     if(!master) {
       master=audio.createGain();
@@ -402,7 +439,10 @@ async function play() {
     origin=cursor; stamp=audio.currentTime+.07; next=0; timeline();
     running=true; $('state').value='재생 중';
     pump(); timer=setInterval(pump,30);
-  } catch(error) {halt();status('재생 오류 · '+error.message);display();}
+  } catch(error) {
+    if(token!==epoch) return;
+    halt();$('state').value='재생 대기';status('재생 오류 · '+error.message);display();
+  }
 }
 function changeTiming() {
   const was=running;
