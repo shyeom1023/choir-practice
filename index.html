@@ -242,7 +242,9 @@ function notationEvents(tr,start,end) {
 function drawStaff(tr,bar,start,end,preview=false) {
   const bass=/^Bass\b/i.test(tr.p.name),tenor=/^Tenor\b/i.test(tr.p.name);
   const events=notationEvents(tr,start,end);
-  const scale=(end-start), left=77,right=463;
+  const key=score.keySignature?.fifths;
+  const altered=key<0?'BEADGCF'.slice(0,-key):key>0?'FCGDAEB'.slice(0,key):'';
+  const scale=(end-start), left=77+Math.max(0,altered.length-1)*10,right=463;
   const xAt=beat=>left+(clamp(beat,start,end)-start)*(right-left)/scale;
   const positions=events.filter(n=>n.kind!=='rest').map(n=>staffPitch(n,bass,tenor).position);
   const top=Math.max(8,...positions),bottom=Math.min(0,...positions);
@@ -251,11 +253,14 @@ function drawStaff(tr,bar,start,end,preview=false) {
   const root=$(preview?'nextStaff':'staff');
   root.setAttribute('viewBox','0 0 500 '+(lyricY+22));
   const nodes=[];
-  const key=score.keySignature?.fifths;
-  const altered=key<0?'BEADGCF'.slice(0,-key):key>0?'FCGDAEB'.slice(0,key):'';
   for(let p=0;p<=8;p+=2) nodes.push(svg('line',{x1:24,x2:480,y1:yAt(p),y2:yAt(p),class:'staff-line'}));
   nodes.push(svg('text',{x:27,y:yAt(bass?3:1),fill:'currentColor','font-size':34},bass?'𝄢':'𝄞'));
   if(tenor) nodes.push(svg('text',{x:38,y:yAt(0)+20,fill:'currentColor','font-size':10},'8'));
+  const accidentalPositions=key<0?(bass?[2,5,1,4,0,3,-1]:[4,7,3,6,2,5,1]):
+    (bass?[6,3,7,4,1,5,2]:[8,5,9,6,3,7,4]);
+  Array.from(altered).forEach((_,i)=>{
+    nodes.push(svg('text',{x:49+i*10,y:yAt(accidentalPositions[i])+5,fill:'currentColor','font-size':20},key<0?'♭':'♯'));
+  });
   nodes.push(svg('text',{x:24,y:18,fill:'currentColor','font-size':15},bar+'마디'));
   nodes.push(svg('line',{x1:480,x2:480,y1:yAt(8),y2:yAt(0),class:'staff-line'}));
   const rendered=[];
@@ -265,7 +270,11 @@ function drawStaff(tr,bar,start,end,preview=false) {
     const g=svg('g',{class:'note-link'});
     const length=Math.min(end,event.beat+event.duration)-Math.max(start,event.beat);
     if(rest) {
-      g.append(svg('text',{x,y:yAt(4)+7,fill:'currentColor','font-size':24,'text-anchor':'middle'},length>=2?'𝄻':length>=1?'𝄽':'𝄾'));
+      const glyph=length>=4?'𝄻':length>=2?'𝄼':length>=1?'𝄽':length>=.5?'𝄾':'𝄿';
+      g.append(svg('text',{x,y:yAt(4)+7,fill:'currentColor','font-size':24,'text-anchor':'middle'},glyph));
+      if([.75,1.5,3].some(d=>Math.abs(d-length)<.0001)) {
+        g.append(svg('circle',{cx:x+10,cy:yAt(4),r:1.7,class:'note'}));
+      }
     } else {
       const {position,step,octave,alter,accidental}=staffPitch(event,bass,tenor);
       const y=yAt(position),pitchSlot=step+octave;
@@ -287,7 +296,16 @@ function drawStaff(tr,bar,start,end,preview=false) {
         }
       }
       if([.75,1.5,3].some(d=>Math.abs(d-length)<.0001)) g.append(svg('circle',{cx:x+12,cy:y-2,r:1.7,class:'note'}));
-      if(event.beat+event.duration>end||event.tieStart||continuation) g.append(svg('path',{d:'M '+(continuation?x-14:x+3)+' '+(y+7)+' q 11 8 22 0',class:'note',style:'fill:none'}));
+      const prior=rendered.at(-1)?.event;
+      const tiedFromPrior=event.tieStop&&prior?.tieStart&&prior.midi===event.midi&&
+        Math.abs(prior.beat+prior.duration-event.beat)<.00001;
+      function tie(from,to) {
+        g.append(svg('path',{d:`M ${from} ${y+7} Q ${(from+to)/2} ${y+17} ${to} ${y+7}`,class:'note',style:'fill:none'}));
+      }
+      if(tiedFromPrior) tie(xAt(prior.beat)+5,x-5);
+      else if(continuation) tie(x-20,x-4);
+      if(event.beat+event.duration>end||event.tieStart&&event.beat+event.duration>=end-.00001) tie(x+5,480);
+      if(event.fermata) g.append(svg('text',{x,y:y-13,fill:'currentColor','font-size':19,'text-anchor':'middle'},'𝄐'));
     }
     if(event.lyric) g.append(svg('text',{x,y:lyricY,class:'lyric'},event.lyric));
     if(!preview) g.onclick=()=>{
@@ -304,7 +322,8 @@ function drawStaff(tr,bar,start,end,preview=false) {
   root.replaceChildren(...nodes);
   const tracksLyrics=tr.notes.some(n=>typeof n.lyric==='string'&&n.lyric)||tr.p.lyrics?.length||
     (Array.isArray(tr.p.events)&&tr.p.events.some(n=>typeof n.lyric==='string'&&n.lyric));
-  $('notationMeta').textContent=tr.p.name+' · '+(tenor?'테너 옥타브 오선':'현재 마디');
+  const reviewNotice=score.sourceAudit&&!tr.p.sourceReviewedMeasures?.includes(bar)?' · 원본 대조 미완료':'';
+  $('notationMeta').textContent=tr.p.name+' · '+(tenor?'테너 옥타브 오선':'현재 마디')+reviewNotice;
   $('lyricStatus').textContent=events.some(n=>n.lyric)?'':tracksLyrics?'이 마디에 등록된 음절별 가사가 없습니다.':'이 성부에 등록된 음절별 가사가 없습니다.';
 }
 function displayStaff(beat,bar) {
@@ -346,6 +365,7 @@ function displayStaff(beat,bar) {
     $('nextStaff').setAttribute('hidden','');
     return;
   }
+  if(score.sourceAudit&&!tr.p.sourceReviewedMeasures?.includes(upcoming)) $('nextMeta').textContent+=' · 원본 대조 미완료';
   const nextStart=(upcoming-score.firstMeasure)*score.beatsPerMeasure;
   drawStaff(tr,upcoming,nextStart,nextStart+score.beatsPerMeasure,true);
   $('nextStaff').removeAttribute('hidden');
@@ -500,7 +520,7 @@ async function loadSelected() {
   const version=++requestVersion;
   status('악보를 불러오는 중입니다.');
   try {
-    const raw=await readText('./scores/'+entry.file+'?v=measure-27');
+    const raw=await readText('./scores/'+entry.file+'?v=source-review-1');
     if(version===requestVersion) load(raw);
   } catch(error) {
     if(version===requestVersion) status('악보를 불러오지 못했습니다. '+error.message);
